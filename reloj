@@ -1,0 +1,53 @@
+import socket
+import struct
+import time
+from datetime import datetime
+
+NTP_SERVER = "pool.ntp.org"
+NTP_EPOCH = 2_208_988_800  # Diferencia entre épocas NTP y Unix
+
+
+def obtener_hora_ntp():
+    paquete = b"\x1b" + 47 * b"\0"
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as conexion:
+        conexion.settimeout(5)
+        inicio = time.monotonic()
+        conexion.sendto(paquete, (NTP_SERVER, 123))
+        respuesta, _ = conexion.recvfrom(48)
+        fin = time.monotonic()
+
+    segundos, fraccion = struct.unpack("!II", respuesta[40:48])
+    hora_servidor = segundos - NTP_EPOCH + fraccion / 2**32
+
+    # Compensa aproximadamente el tiempo que tardó la consulta
+    return hora_servidor + (fin - inicio) / 2
+
+
+def main():
+    hora_base = obtener_hora_ntp()
+    reloj_base = time.monotonic()
+    proxima_sincronizacion = reloj_base + 600  # Volver a sincronizar cada 10 min
+
+    print("Reloj sincronizado por internet. Pulsa Ctrl+C para salir.")
+
+    try:
+        while True:
+            ahora = time.monotonic()
+
+            if ahora >= proxima_sincronizacion:
+                hora_base = obtener_hora_ntp()
+                reloj_base = time.monotonic()
+                proxima_sincronizacion = reloj_base + 600
+
+            hora_actual = hora_base + (ahora - reloj_base)
+            texto = datetime.fromtimestamp(hora_actual).strftime("%Y-%m-%d  %H:%M:%S")
+            print(f"\r{texto}", end="", flush=True)
+            time.sleep(1)
+
+    except KeyboardInterrupt:
+        print("\nCerrando reloj.")
+
+
+if __name__ == "__main__":
+    main()
